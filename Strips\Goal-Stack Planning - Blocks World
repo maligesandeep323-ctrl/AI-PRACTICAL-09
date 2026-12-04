@@ -1,0 +1,109 @@
+# Initial: C is on A, A and B are on Table, B is clear, C is clear
+#   [C]
+#   [A]  [B]
+#   ---------- Table
+# Goal: A on B, B on C (stack A-on-B-on-C)
+#   [A]
+#   [B]
+#   [C]
+#   ---------- Table
+
+initial_state = {
+    "on": {"C": "A"},            # C is on A
+    "on_table": {"A", "B"},      # A and B are on the table
+    "clear": {"B", "C"},         # B and C are clear
+}
+
+class State:
+    def __init__(self, s):
+        self.on = dict(s["on"])
+        self.on_table = set(s["on_table"])
+        self.clear = set(s["clear"])
+    def is_on(self, x, y):
+        return self.on.get(x) == y
+    def is_clear(self, x):
+        return x in self.clear
+    def describe(self):
+        return f"on={self.on}, on_table={self.on_table}, clear={self.clear}"
+
+def move(state, block, dest):
+    # MOVE(block, dest): preconditions block clear, dest clear (if not Table)
+    # Effects: remove old on/on_table, add new on/on_table, update clear
+    plan_step = f"MOVE({block} -> {dest})"
+    # clear the block that was under 'block', if any
+    if block in state.on:
+        old = state.on.pop(block)
+        state.clear.add(old)
+    elif block in state.on_table:
+        state.on_table.discard(block)
+    # if dest had a block on it, that block is no longer clear - handled by caller
+    if dest == "Table":
+        state.on_table.add(block)
+    else:
+        state.on[block] = dest
+        state.clear.discard(dest)
+    state.clear.add(block)  # block just placed is clear on top
+    return plan_step
+
+def goal_stack_plan(state, goals):
+    """Simplified goal-stack planning algorithm."""
+    stack = list(goals)  # process goals in order (a stack, LIFO from the back)
+    plan = []
+    trace = []
+    step_no = 0
+    while stack:
+        goal = stack.pop()
+        step_no += 1
+        predicate, x, y = goal
+        trace.append(f"Step {step_no}: Consider goal {predicate}({x}, {y})")
+
+        if predicate == "ON":
+            if state.is_on(x, y):
+                trace.append(f"  -> already satisfied: {x} is on {y}")
+                continue
+            # Preconditions for MOVE(x -> y): x clear, y clear
+            sub_goals = []
+            if not state.is_clear(y) and y != "Table":
+                sub_goals.append(("CLEAR", y, None))
+            if not state.is_clear(x):
+                sub_goals.append(("CLEAR", x, None))
+            if sub_goals:
+                trace.append(f"  -> preconditions not met, pushing sub-goals: {sub_goals}")
+                stack.append(goal)  # re-achieve this goal after sub-goals
+                stack.extend(reversed(sub_goals))
+            else:
+                action = move(state, x, y)
+                plan.append(action)
+                trace.append(f"  -> action applied: {action}")
+                trace.append(f"     state now: {state.describe()}")
+
+        elif predicate == "CLEAR":
+            if state.is_clear(x):
+                trace.append(f"  -> already satisfied: {x} is clear")
+                continue
+            # Find what's on top of x and move it to the table
+            on_top = None
+            for b, base in state.on.items():
+                if base == x:
+                    on_top = b
+                    break
+            if on_top:
+                stack.append(goal)
+                stack.append(("ON", on_top, "Table"))
+    return plan, trace
+
+# --- Run ---
+state = State(initial_state)
+goals = [("ON", "B", "C"), ("ON", "A", "B")]  # order: B on C first, then A on B
+plan, trace = goal_stack_plan(state, goals)
+
+print("=" * 65)
+print("STRIPS / GOAL-STACK PLANNING - BLOCKS WORLD")
+print("=" * 65)
+for line in trace:
+    print(line)
+print("\nFinal Plan:")
+for i, step in enumerate(plan, 1):
+    print(f"  {i}. {step}")
+print(f"\nFinal State: {state.describe()}")
+print(f"Goal satisfied? ON(A,B)={state.is_on('A','B')}, ON(B,C)={state.is_on('B','C')}")
